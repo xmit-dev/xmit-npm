@@ -114,7 +114,7 @@ class Binary {
 
 const binary = new Binary(
   "xmit",
-  `https://github.com/xmit-co/xmit/releases/download/v${version}/xmit_${version}_${goos}_${goarch}.tgz`,
+  `https://github.com/xmit-dev/xmit/releases/download/v${version}/xmit_${version}_${goos}_${goarch}.tgz`,
   join(__dirname, `${goos}-${goarch}`),
 );
 
