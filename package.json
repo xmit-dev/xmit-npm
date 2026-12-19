@@ -3,6 +3,9 @@
   "version": "0.5.4-0",
   "description": "Launch static websites on xmit.co",
   "license": "0BSD",
+  "engines": {
+    "node": ">=22"
+  },
   "bin": {
     "xmit": "run.js"
   },
@@ -11,7 +14,7 @@
   },
   "dependencies": {
     "axios": "^1.13.2",
-    "tar": "^7.5.2"
+    "tar": "^8.1.9"
   },
   "devDependencies": {
     "prettier": "^3.6.2"

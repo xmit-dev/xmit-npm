@@ -59,15 +59,9 @@ class Binary {
     }
 
     return axios({ ...fetchOptions, url: this.url, responseType: "stream" })
-      .then((res) => {
-        return new Promise((resolve, reject) => {
-          const sink = res.data.pipe(
-            tar.x({ strip: 1, C: this.installDirectory }),
-          );
-          sink.on("finish", () => resolve());
-          sink.on("error", (err) => reject(err));
-        });
-      })
+      .then((res) =>
+        tar.extract({ input: res.data, strip: 1, cwd: this.installDirectory }),
+      )
       .then(() => {
         const extractedName = goos === "windows" ? `${this.name}.exe` : this.name;
         const extractedPath = join(this.installDirectory, extractedName);
