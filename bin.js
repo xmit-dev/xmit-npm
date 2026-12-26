@@ -1,6 +1,13 @@
 const { arch, type } = require("os");
 const { join } = require("path");
-const { existsSync, mkdirSync, renameSync, rmSync } = require("fs");
+const {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  lstatSync,
+} = require("fs");
 const { spawnSync } = require("child_process");
 const axios = require("axios");
 const tar = require("tar");
@@ -31,25 +38,18 @@ class Binary {
     this.name = name;
     this.installDirectory = installDirectory;
 
-    if (!existsSync(this.installDirectory)) {
-      mkdirSync(this.installDirectory, { recursive: true });
-    }
-
-    const binaryName = goos === "windows" ? `${this.name}.exe` : this.name;
-    this.binaryPath = join(this.installDirectory, binaryName);
+    this.binaryName = goos === "windows" ? `${name}.exe` : name;
+    this.binaryPath = join(installDirectory, this.binaryName);
   }
-  install(fetchOptions, suppressLogs = false) {
+
+  async install(fetchOptions, suppressLogs = false) {
     if (existsSync(this.binaryPath)) {
       if (!suppressLogs) {
         console.info(
           `${this.name} is already installed, skipping installation.`,
         );
       }
-      return Promise.resolve();
-    }
-
-    if (existsSync(this.installDirectory)) {
-      rmSync(this.installDirectory, { recursive: true });
+      return;
     }
 
     mkdirSync(this.installDirectory, { recursive: true });
@@ -58,34 +58,35 @@ class Binary {
       console.info(`Downloading release from ${this.url}`);
     }
 
-    return axios({ ...fetchOptions, url: this.url, responseType: "stream" })
-      .then((res) =>
-        tar.extract({ input: res.data, strip: 1, cwd: this.installDirectory }),
-      )
-      .then(() => {
-        const extractedName = goos === "windows" ? `${this.name}.exe` : this.name;
-        const extractedPath = join(this.installDirectory, extractedName);
-
-        // Only rename if the extracted file is in a different location
-        if (extractedPath !== this.binaryPath) {
-          renameSync(extractedPath, this.binaryPath);
-        }
-
-        if (!suppressLogs) {
-          console.info(`${this.name} has been installed!`);
-        }
-      })
-      .catch((e) => {
-        console.error(`Error fetching release: ${e.message}`);
+    // A partial download must never look like an installed binary.
+    const temp = mkdtempSync(join(this.installDirectory, ".install-"));
+    try {
+      const { data } = await axios({
+        ...fetchOptions,
+        url: this.url,
+        responseType: "stream",
       });
+      await tar.extract({ input: data, strip: 1, cwd: temp, strict: true });
+      const extracted = join(temp, this.binaryName);
+      if (!lstatSync(extracted, { throwIfNoEntry: false })?.isFile()) {
+        throw new Error(`Missing ${this.binaryName} in release archive`);
+      }
+      renameSync(extracted, this.binaryPath);
+    } catch (error) {
+      throw new Error(`Error fetching release: ${error.message}`, {
+        cause: error,
+      });
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
+    }
+
+    if (!suppressLogs) {
+      console.info(`${this.name} has been installed!`);
+    }
   }
 
   run(fetchOptions) {
-    const promise = !existsSync(this.binaryPath)
-      ? this.install(fetchOptions, true)
-      : Promise.resolve();
-
-    promise
+    this.install(fetchOptions, true)
       .then(() => {
         const [, , ...args] = process.argv;
 
@@ -94,10 +95,10 @@ class Binary {
         const result = spawnSync(this.binaryPath, args, options);
 
         if (result.error) {
-          console.error(result.error);
+          throw result.error;
         }
 
-        process.exit(result.status);
+        process.exit(result.status ?? 1);
       })
       .catch((e) => {
         console.error(e.message);
